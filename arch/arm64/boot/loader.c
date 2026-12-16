@@ -88,9 +88,20 @@ efi_main(efi_handle image, efi_system_table *st)
 		SCREEN.width = GOP->mode->info->width;
 		SCREEN.height = GOP->mode->info->height;
 		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
-		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
-			if (platforms[i]->fb_base == SCREEN.base)
-				PLAT = platforms[i];
+		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++) {
+			const struct platform *p = platforms[i];
+
+			if (p->fb_base != SCREEN.base)
+				continue;
+			if (p->fb_width != 0 && p->fb_height != 0) {
+				if ((uint32_t)SCREEN.width == p->fb_width && (uint32_t)SCREEN.height == p->fb_height) {
+					PLAT = p;
+					break;
+				}
+			} else if (PLAT == &platform_qemu_virt) {
+				PLAT = p;       /* base alone matches: use only when no sized platform matches */
+			}
+		}
 		/* Only QEMU maps fw_cfg at 0x09020000. A real phone with an
 		 * unrecognized GOP base still has a usable firmware framebuffer;
 		 * don't probe QEMU MMIO just because no board profile matched. */

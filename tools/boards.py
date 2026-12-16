@@ -174,7 +174,8 @@ BOARD_SCHEMA = {
              'dsp_memory_size': (int, False), 'pins': ([int], False), 'supplies': ([str], False)},
     'storage': {'type_guid': (str, True), 'unique_guid': (str, True), 'first_lba': (U64, True), 'last_lba': (U64, True),
                 'write_first': (U64, True)},
-    'loader': {'fb_base': (U64, False), 'log_other_cpu': (bool, False), 'uefi_charger': (bool, False),
+    'loader': {'fb_base': (U64, False), 'fb_width': (int, False), 'fb_height': (int, False),
+               'log_other_cpu': (bool, False), 'uefi_charger': (bool, False),
                'no_watchdog': (bool, False), 'dsu_darwin': (U64, False)},
     'uefi': {'fd_base': (U64, True), 'fd_size': (int, True), 'header_version': (int, False)},
     'boot': {'fastboot_product': (str, True), 'cpus': (int, True), 'bootargs': ([str], True)},
@@ -943,9 +944,24 @@ def load(problems=None):
                      '): the loader tells boards apart by it, and only the emulator goes without')
     seen = {}
     for name, data in boards.items():
-        base = data.get('loader', {}).get('fb_base')
-        if base is not None and seen.setdefault(base, name) != name:
-            problems.add(f'{shown(DEVICES / name / "board.dts")} [loader]', f'fb_base {base:#x} is also that of {seen[base]}')
+        loader = data.get('loader', {})
+        base = loader.get('fb_base')
+        if base is None:
+            continue
+        width, height = loader.get('fb_width', 0), loader.get('fb_height', 0)
+        if bool(width) != bool(height):
+            problems.add(f'{shown(DEVICES / name / "board.dts")} [loader]', 'fb_width and fb_height go together')
+        for other, ow, oh in seen.setdefault(base, []):
+            # two boards at one framebuffer base need fb_width/fb_height to tell them apart: a wildcard
+            # (0, 0) can sit beside sized boards (the loader prefers the sized match), never with another
+            # wildcard or the same size; two sized boards with different sizes are unambiguous.
+            mine, theirs = bool(width and height), bool(ow and oh)
+            if (not mine and not theirs) or (mine and theirs and (width, height) == (ow, oh)):
+                problems.add(f'{shown(DEVICES / name / "board.dts")} [loader]',
+                             f'fb_base {base:#x} is also that of {other}' +
+                             ('' if (width, height) != (ow, oh) else ' with the same size'))
+                break
+        seen[base].append((name, width, height))
     if own and problems:
         raise SystemExit('\n'.join(problems))
     return socs, boards
@@ -1286,7 +1302,9 @@ def platforms_text(socs, boards):
                    f'.small_cores = {platform.get("small_cores", 0):#x}',
                    *( [f'.mpidr = (const uint64_t[]){{ {", ".join(f"{m:#x}" for m in platform["mpidr"])} }}']
                       if platform.get('mpidr') else []),
-                   f'.fb_base = {loader.get("fb_base", 0):#010x}']
+                   f'.fb_base = {loader.get("fb_base", 0):#010x}',
+                   f'.fb_width = {loader.get("fb_width", 0):#x}',
+                   f'.fb_height = {loader.get("fb_height", 0):#x}']
         own = board.get('storage')
         if own:
             fields.append(f'.own = {{ .type = {c_guid(own["type_guid"])}, .unique = {c_guid(own["unique_guid"])},\n'
