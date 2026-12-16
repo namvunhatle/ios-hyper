@@ -786,9 +786,10 @@ delay_for_interval(uint32_t interval, uint32_t scale)
 	struct timespec t;
 
 	/* Timer slack on virtualized Linux (OrbStack) rounds a 1 us nanosleep to ~1.3 ms, so drivers
-	 * that bit-bang with sleep_us(1) took minutes in the host tests.  Sub-100 us waits are short
-	 * enough to spin; longer ones still sleep and let other threads run. */
-	if (nanoseconds < 100000ull) {
+	 * that bit-bang with sleep_us(1) took minutes in the host tests, and RPMh's 2000 x 100 us
+	 * timeout took 6 s instead of a fifth of a second.  Waits of 200 us or less are short enough
+	 * to spin; longer ones still sleep and let other threads run. */
+	if (nanoseconds <= 200000ull) {
 		uint64_t until = mach_absolute_time() + nanoseconds;
 
 		while (mach_absolute_time() < until) {

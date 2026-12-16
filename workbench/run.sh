@@ -350,6 +350,11 @@ if [ -n "$XNU" ] && [ -f "$XNU/osfmk/corecrypto/cchmac.c" ] && [ -d "$XNU/EXTERN
 	done
 	MINICRYPTO_FLAGS=(-std=gnu11 -Wall -Wextra -Werror -O2 -I"$MINICRYPTO" -I"$XNU/EXTERNAL_HEADERS" -I"$XNU/osfmk/corecrypto"
 		'-D__unused=__attribute__((unused))' -Wno-parentheses)
+	# (a host ARM64 compiler that is not clang -- GCC -- has no __builtin_arm_rsr64; build without
+	# the DIT register's code, as the aarch64 run below does: a test has no DIT to read anyway)
+	if ! echo 'void f(void) { (void)__builtin_arm_rsr64("s3_3_c4_c2_5"); }' | "$CC" -x c - -c -o /dev/null 2> /dev/null; then
+		MINICRYPTO_FLAGS+=(-DCC_DIT_MAYBE_SUPPORTED=0)
+	fi
 	echo "== minicrypto_test (host${SANITIZE[0]:+, sanitizers})"
 	if "$CC" "${MINICRYPTO_FLAGS[@]}" "${SANITIZE[@]}" "${MINICRYPTO_SOURCES[@]}" -o "$WORK/minicrypto_test" && "$WORK/minicrypto_test"; then
 		:
