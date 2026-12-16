@@ -783,8 +783,20 @@ void
 delay_for_interval(uint32_t interval, uint32_t scale)
 {
 	uint64_t nanoseconds = (uint64_t)interval * scale / (fake_delay_divisor ? fake_delay_divisor : 1);
-	struct timespec t = { (time_t)(nanoseconds / 1000000000ull), (long)(nanoseconds % 1000000000ull) };
+	struct timespec t;
 
+	/* Timer slack on virtualized Linux (OrbStack) rounds a 1 us nanosleep to ~1.3 ms, so drivers
+	 * that bit-bang with sleep_us(1) took minutes in the host tests.  Sub-100 us waits are short
+	 * enough to spin; longer ones still sleep and let other threads run. */
+	if (nanoseconds < 100000ull) {
+		uint64_t until = mach_absolute_time() + nanoseconds;
+
+		while (mach_absolute_time() < until) {
+		}
+		return;
+	}
+	t.tv_sec = (time_t)(nanoseconds / 1000000000ull);
+	t.tv_nsec = (long)(nanoseconds % 1000000000ull);
 	nanosleep(&t, NULL);
 }
 
